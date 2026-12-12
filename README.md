@@ -33,14 +33,15 @@ Double-click `start_app.bat` or run in PowerShell:
 
 Then open `http://127.0.0.1:8765` in your browser.
 
-## Moving to Another Windows PC (Including Lower-Hardware PCs)
+## Moving to Another Windows PC (Including Offline & Lower-Hardware PCs)
 
-1. Copy the project folder **without `.venv`** (`app/`, `static/`, `data/`, `models_cache/`, `pyproject.toml`, `setup_other_pc.bat`, `setup_other_pc.ps1`, `start_app.bat`, `start_app.ps1`, `download_models.py`). Keeping `models_cache/` (~6.4 GB) avoids re-downloading the offline models.
-2. On the new computer, double-click `setup_other_pc.bat`:
-   - Automatically removes any broken `.venv` copied from another machine.
-   - Detects whether an NVIDIA GPU is available and lets you pick **CPU-only** (~1.5–2 GB download, works on any Windows PC) or **NVIDIA CUDA**.
-   - Installs `uv` / Python 3.11+ if missing, creates `.venv`, and checks local models.
-3. Double-click `start_app.bat` to launch.
+- **Zero-download copy (when copying `python/`, `.venv/`, and `models_cache/` together)**:
+  1. Copy the folder (`app/`, `static/`, `models_cache/`, `python/`, `.venv/`, `pyproject.toml`, `setup_other_pc.*`, `start_app.*`, `download_models.py`). Include `data/` only if you also want to move your personal voice profiles/outputs.
+  2. Double-click **`setup_other_pc.bat`** (or **`start_app.bat`** directly) on the new PC — it automatically relinks `.venv\pyvenv.cfg` to the bundled `python/` folder with **zero internet downloads**.
+- **Smaller / fresh setup from GitHub or without `.venv`**:
+  1. Copy everything **except `.venv/` and `python/`** (keep `models_cache/` ~6.4 GB to avoid re-downloading AI models).
+  2. Double-click **`setup_other_pc.bat`**: detects whether an NVIDIA GPU is available, lets you pick **CPU-only** (~1.5–2 GB download, works on any Windows PC) or **NVIDIA CUDA**, installs `uv` / Python 3.11+ if missing, creates `.venv`, and checks local models.
+  3. Double-click **`start_app.bat`** to launch.
 
 > **Lower-hardware tip**: On CPU-only PCs or laptops with limited RAM/VRAM, **Meta MMS Amharic** (offline) and **Microsoft Edge TTS** (online) generate almost instantaneously, while **OmniVoice** cloning/design runs slower on CPU (lowering **Inference Steps** to `8–16` helps).
 

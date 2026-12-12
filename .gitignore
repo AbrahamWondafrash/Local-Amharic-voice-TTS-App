@@ -16,7 +16,8 @@ models_cache/
 *.onnx
 *.ckpt
 
-# Python virtual environments & caches
+# Python virtual environments, bundled portable runtime & caches
+python/
 .venv/
 venv/
 env/

@@ -10,6 +10,8 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+try {
+
 function Wait-ExitPrompt {
     if ($NoPause -or -not [Environment]::UserInteractive) {
         return
@@ -34,15 +36,30 @@ function Find-Uv {
     return $null
 }
 
+function Invoke-NativeQuiet {
+    param([string]$ExePath, [string[]]$ArgsList)
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $out = & $ExePath @ArgsList 2>$null
+        return @{ ExitCode = $LASTEXITCODE; Output = $out }
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 function Find-SystemPython311Plus {
     $candidates = @()
     $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
     if ($pyLauncher) {
         foreach ($ver in @("-3.11", "-3.12", "-3.13", "-3")) {
             try {
-                $exe = & $pyLauncher.Source $ver -c "import sys; print(sys.executable)" 2>$null
-                if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe)) {
-                    $candidates += $exe.Trim()
+                $res = Invoke-NativeQuiet -ExePath $pyLauncher.Source -ArgsList @($ver, "-c", "import sys; print(sys.executable)")
+                if ($res.ExitCode -eq 0 -and $res.Output) {
+                    $exe = ($res.Output | Out-String).Trim()
+                    if ($exe -and (Test-Path $exe)) {
+                        $candidates += $exe
+                    }
                 }
             } catch {
             }
@@ -56,8 +73,8 @@ function Find-SystemPython311Plus {
     }
     foreach ($exe in ($candidates | Select-Object -Unique)) {
         try {
-            $ok = & $exe -c "import sys; print(int(sys.version_info >= (3, 11)))" 2>$null
-            if ($LASTEXITCODE -eq 0 -and $ok.Trim() -eq "1") {
+            $res = Invoke-NativeQuiet -ExePath $exe -ArgsList @("-c", "import sys; print(int(sys.version_info >= (3, 11)))")
+            if ($res.ExitCode -eq 0 -and (($res.Output | Out-String).Trim() -eq "1")) {
                 return $exe
             }
         } catch {
@@ -66,30 +83,89 @@ function Find-SystemPython311Plus {
     return $null
 }
 
+function Get-PyvenvHome {
+    param([string]$CfgPath)
+    if (-not (Test-Path $CfgPath)) {
+        return $null
+    }
+    $homeLine = Get-Content -LiteralPath $CfgPath -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -First 1
+    if (-not $homeLine) {
+        return $null
+    }
+    return ($homeLine -replace '^\s*home\s*=\s*', '').Trim()
+}
+
+function Repair-PortableVenv {
+    param([string]$BundledPyExe)
+    $res = Invoke-NativeQuiet -ExePath $BundledPyExe -ArgsList @("-m", "venv", "--upgrade", ".venv")
+    return ($res.ExitCode -eq 0)
+}
+
+function Test-VenvPython {
+    param([string]$VenvPythonPath)
+    if (-not (Test-Path $VenvPythonPath)) {
+        return $false
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $VenvPythonPath -c "import sys, torch, fastapi, omnivoice, transformers, parselmouth, app.main" 2>&1 | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 function Get-VenvHealth {
     $venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
     $pyvenvCfg = Join-Path $PSScriptRoot ".venv\pyvenv.cfg"
+    $bundledPyDir = Join-Path $PSScriptRoot "python"
+    $bundledPyExe = Join-Path $bundledPyDir "python.exe"
+    $hasBundledPy = Test-Path $bundledPyExe
+
     if (-not (Test-Path $venvPython)) {
-        return @{ Exists = $false; Valid = $false; Reason = "not present" }
+        return @{ Exists = $false; Valid = $false; NeedsRelink = $false; HasBundledPy = $hasBundledPy; Reason = "not present" }
     }
-    if (Test-Path $pyvenvCfg) {
-        $homeLine = Get-Content $pyvenvCfg -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -First 1
-        if ($homeLine) {
-            $homeDir = ($homeLine -replace '^\s*home\s*=\s*', '').Trim()
-            if (-not $homeDir -or -not (Test-Path $homeDir)) {
-                return @{ Exists = $true; Valid = $false; Reason = "points to missing base Python at '$homeDir' (copied from another PC)" }
-            }
+
+    $currentHome = Get-PyvenvHome -CfgPath $pyvenvCfg
+    if ($hasBundledPy -and ($currentHome -ne $bundledPyDir)) {
+        return @{
+            Exists = $true
+            Valid = $false
+            NeedsRelink = $true
+            HasBundledPy = $true
+            BundledPyDir = $bundledPyDir
+            BundledPyExe = $bundledPyExe
+            CurrentHome = $currentHome
+            Reason = "pyvenv.cfg points to '$currentHome' instead of bundled '$bundledPyDir'"
         }
     }
-    try {
-        $null = & $venvPython -c "import sys; print(sys.version)" 2>$null
-        if ($LASTEXITCODE -ne 0) {
-            return @{ Exists = $true; Valid = $false; Reason = "python executable failed to launch" }
+
+    if ($currentHome -and -not (Test-Path (Join-Path $currentHome "python.exe"))) {
+        return @{
+            Exists = $true
+            Valid = $false
+            NeedsRelink = $false
+            HasBundledPy = $hasBundledPy
+            Reason = "points to missing base Python at '$currentHome' (copied from another PC)"
         }
-    } catch {
-        return @{ Exists = $true; Valid = $false; Reason = "python executable failed to launch" }
     }
-    return @{ Exists = $true; Valid = $true; Reason = "ok"; Python = $venvPython }
+
+    if (-not (Test-VenvPython -VenvPythonPath $venvPython)) {
+        return @{ Exists = $true; Valid = $false; NeedsRelink = $false; HasBundledPy = $hasBundledPy; Reason = "venv smoke import failed" }
+    }
+
+    return @{
+        Exists = $true
+        Valid = $true
+        NeedsRelink = $false
+        HasBundledPy = $hasBundledPy
+        BundledPyDir = $bundledPyDir
+        Reason = "ok"
+        Python = $venvPython
+    }
 }
 
 function Get-HardwareSummary {
@@ -107,7 +183,8 @@ function Get-HardwareSummary {
     $nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if ($nvidiaSmi) {
         try {
-            $lines = @(& $nvidiaSmi.Source --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null)
+            $res = Invoke-NativeQuiet -ExePath $nvidiaSmi.Source -ArgsList @("--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
+            $lines = @($res.Output)
             $firstLine = $lines | Where-Object {
                 $_ -and $_.Trim() -and ($_ -notmatch "NVIDIA-SMI has failed|No devices were found")
             } | Select-Object -First 1
@@ -165,58 +242,78 @@ if ($hw.RamGB -and $hw.RamGB -lt 12 -and -not $hw.HasNvidiaGpu) {
     Write-Host "Hardware Note   : On CPU-only PCs with <12 GB RAM, Meta MMS Amharic" -ForegroundColor Yellow
     Write-Host "                  and Edge TTS run fastest; OmniVoice cloning runs slower" -ForegroundColor Yellow
     Write-Host "                  and uses ~4-6 GB RAM (close heavy apps if tight)." -ForegroundColor Yellow
-}
-elseif ($hw.VramGB -and $hw.VramGB -lt 5) {
+} elseif ($hw.VramGB -and $hw.VramGB -lt 5) {
     Write-Host ""
     Write-Host "Hardware Note   : Your GPU has $($hw.VramGB) GB VRAM. If OmniVoice hits" -ForegroundColor Yellow
     Write-Host "                  GPU memory limits, switch to Meta MMS / Edge TTS or CPU mode." -ForegroundColor Yellow
 }
 
-# Choose CPU vs CUDA
-$targetBackend = if ($hw.HasNvidiaGpu) { "cu128" } else { "cpu" }
-if ($Mode -eq "cpu") {
-    $targetBackend = "cpu"
-} elseif ($Mode -eq "cuda") {
-    $targetBackend = "cu128"
-} elseif ($Mode -eq "prompt") {
-    Write-Host ""
-    Write-Host "Choose PyTorch build to install into .venv:"
-    Write-Host "  [1] CPU-only    (Smaller download ~1.5-2 GB, works on ANY Windows PC)"
-    Write-Host "  [2] NVIDIA CUDA (Much faster OmniVoice cloning/design; ~6-8 GB, NVIDIA GPU required)"
-    $defaultChoice = if ($hw.HasNvidiaGpu) { "2" } else { "1" }
-    $choice = Read-Host "Enter choice [1/2] (default: $defaultChoice)"
-    if ([string]::IsNullOrWhiteSpace($choice)) {
-        $choice = $defaultChoice
-    }
-    if ($choice.Trim() -eq "2") {
-        $targetBackend = "cu128"
-    } else {
-        $targetBackend = "cpu"
-    }
-}
-
-Write-Host ""
-Write-Host "Selected Backend: $targetBackend" -ForegroundColor Cyan
-
-# Check existing .venv
 $venvHealth = Get-VenvHealth
 $shouldBuildVenv = $true
-if ($venvHealth.Exists -and -not $venvHealth.Valid) {
-    Write-Host "[!] Existing .venv is unusable: $($venvHealth.Reason)" -ForegroundColor Yellow
-    Write-Host "    It will be removed and rebuilt cleanly for this PC." -ForegroundColor Yellow
-} elseif ($venvHealth.Exists -and $venvHealth.Valid) {
-    if ($Force) {
-        Write-Host "[!] -Force specified: rebuilding existing .venv." -ForegroundColor Yellow
-    } elseif ($Mode -eq "prompt") {
+$relinkedOffline = $false
+
+# Fast zero-download portable relink path when python\ + .venv\ were copied together
+if (-not $Force -and $venvHealth.NeedsRelink) {
+    Write-Host ""
+    Write-Host "Portable Runtime: Found bundled 'python\' + '.venv\' copied from another location." -ForegroundColor Cyan
+    if ($DryRun) {
+        Write-Host "[DRY RUN] Would relink .venv\pyvenv.cfg to '$($venvHealth.BundledPyDir)' (0 MB download)." -ForegroundColor Magenta
+        $shouldBuildVenv = $false
+        $relinkedOffline = $true
+    } else {
+        Write-Host "Relinking .venv to local python\ folder (no download needed)..." -ForegroundColor Cyan
+        $relinkOk = Repair-PortableVenv -BundledPyExe $venvHealth.BundledPyExe
+        if ($relinkOk -and (Test-VenvPython -VenvPythonPath (Join-Path $PSScriptRoot ".venv\Scripts\python.exe"))) {
+            Write-Host "[OK] Offline .venv relinked and verified! Zero downloads needed." -ForegroundColor Green
+            $shouldBuildVenv = $false
+            $relinkedOffline = $true
+        } else {
+            Write-Host "[!] Relinked .venv failed verification; falling back to fresh .venv build." -ForegroundColor Yellow
+        }
+    }
+} elseif (-not $Force -and $venvHealth.Valid) {
+    Write-Host ""
+    if ($venvHealth.HasBundledPy) {
+        Write-Host "[OK] Portable .venv + bundled python\ are already valid on this PC." -ForegroundColor Green
+    } else {
         Write-Host "[OK] Working .venv already exists on this PC." -ForegroundColor Green
-        $ans = Read-Host "Rebuild/reinstall .venv with '$targetBackend'? [y/N]"
-        if ($ans.Trim().ToLowerInvariant() -notin @("y", "yes")) {
+    }
+    if ($Mode -eq "prompt") {
+        $ans = Read-Host "Keep existing .venv without re-downloading? [Y/n]"
+        if ([string]::IsNullOrWhiteSpace($ans) -or $ans.Trim().ToLowerInvariant() -in @("y", "yes")) {
             $shouldBuildVenv = $false
         }
     } else {
-        Write-Host "[OK] Working .venv already exists on this PC (pass -Force to rebuild)." -ForegroundColor Green
         $shouldBuildVenv = $false
     }
+}
+
+$targetBackend = if ($hw.HasNvidiaGpu) { "cu128" } else { "cpu" }
+if ($shouldBuildVenv) {
+    if ($venvHealth.Exists -and -not $venvHealth.Valid -and -not $relinkedOffline) {
+        Write-Host ""
+        Write-Host "[!] Existing .venv cannot be reused: $($venvHealth.Reason)" -ForegroundColor Yellow
+        Write-Host "    It will be removed and rebuilt cleanly for this PC." -ForegroundColor Yellow
+    }
+
+    if ($Mode -eq "cpu") {
+        $targetBackend = "cpu"
+    } elseif ($Mode -eq "cuda") {
+        $targetBackend = "cu128"
+    } elseif ($Mode -eq "prompt") {
+        Write-Host ""
+        Write-Host "Choose PyTorch build to install into .venv:"
+        Write-Host "  [1] CPU-only    (Smaller download ~1.5-2 GB, works on ANY Windows PC)"
+        Write-Host "  [2] NVIDIA CUDA (Much faster OmniVoice cloning/design; ~6-8 GB, NVIDIA GPU required)"
+        $defaultChoice = if ($hw.HasNvidiaGpu) { "2" } else { "1" }
+        $choice = Read-Host "Enter choice [1/2] (default: $defaultChoice)"
+        if ([string]::IsNullOrWhiteSpace($choice)) {
+            $choice = $defaultChoice
+        }
+        $targetBackend = if ($choice.Trim() -eq "2") { "cu128" } else { "cpu" }
+    }
+    Write-Host ""
+    Write-Host "Selected Backend: $targetBackend" -ForegroundColor Cyan
 }
 
 $uvExe = Find-Uv
@@ -226,6 +323,7 @@ if ($DryRun) {
     Write-Host ""
     Write-Host "[DRY RUN] No files or environments will be modified." -ForegroundColor Magenta
     Write-Host "[DRY RUN] Would rebuild .venv : $shouldBuildVenv"
+    Write-Host "[DRY RUN] Bundled python\     : $(Test-Path (Join-Path $PSScriptRoot 'python\python.exe'))"
     Write-Host "[DRY RUN] uv executable       : $(if ($uvExe) { $uvExe } else { 'not installed (would auto-install uv or use system Python)' })"
     if ($sysPython) {
         Write-Host "[DRY RUN] System Python 3.11+ : $sysPython"
@@ -240,6 +338,13 @@ if ($DryRun) {
 
 if ($shouldBuildVenv) {
     if ($venvHealth.Exists) {
+        $venvPrefix = (Join-Path $PSScriptRoot ".venv").ToLowerInvariant()
+        $runningVenv = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($venvPrefix)
+        }
+        if ($runningVenv) {
+            throw "Amharic Voice Studio is currently running from .venv (PID $($runningVenv[0].ProcessId)). Please close it first before rebuilding .venv."
+        }
         Write-Host "Removing old .venv folder..." -ForegroundColor Yellow
         Remove-Item -Path (Join-Path $PSScriptRoot ".venv") -Recurse -Force
     }
@@ -247,6 +352,7 @@ if ($shouldBuildVenv) {
     if (-not $uvExe) {
         Write-Host "Installing uv package manager (handles Python 3.11 + fast package setup)..." -ForegroundColor Cyan
         try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             $installScript = Invoke-RestMethod -Uri "https://astral.sh/uv/install.ps1" -TimeoutSec 30
             Invoke-Expression $installScript
             $uvExe = Find-Uv
@@ -258,8 +364,14 @@ if ($shouldBuildVenv) {
     if ($uvExe) {
         Write-Host "Using uv: $uvExe" -ForegroundColor Green
         $env:UV_HTTP_TIMEOUT = "180"
-        Write-Host "Creating .venv with Python 3.11..." -ForegroundColor Cyan
-        & $uvExe venv --python 3.11 .venv
+        $bundledPyExe = Join-Path $PSScriptRoot "python\python.exe"
+        if (Test-Path $bundledPyExe) {
+            Write-Host "Creating .venv using bundled Python 3.11..." -ForegroundColor Cyan
+            & $uvExe venv --python $bundledPyExe .venv
+        } else {
+            Write-Host "Creating .venv with Python 3.11..." -ForegroundColor Cyan
+            & $uvExe venv --python 3.11 .venv
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "uv venv creation failed with exit code $LASTEXITCODE"
         }
@@ -275,13 +387,16 @@ if ($shouldBuildVenv) {
             Write-Host "[!] Optional pytest install skipped (exit code $LASTEXITCODE)." -ForegroundColor Yellow
         }
     } else {
-        if (-not $sysPython) {
+        $bundledPyExe = Join-Path $PSScriptRoot "python\python.exe"
+        if (Test-Path $bundledPyExe) {
+            $sysPython = $bundledPyExe
+        } elseif (-not $sysPython) {
             $sysPython = Find-SystemPython311Plus
         }
         if (-not $sysPython) {
             throw "Neither uv nor Python 3.11+ could be found. Please install Python 3.11+ from https://www.python.org/downloads/ (check 'Add Python to PATH') and re-run setup_other_pc.bat."
         }
-        Write-Host "Using system Python: $sysPython" -ForegroundColor Green
+        Write-Host "Using Python: $sysPython" -ForegroundColor Green
         & $sysPython -m venv .venv
         if ($LASTEXITCODE -ne 0) {
             throw "python -m venv failed with exit code $LASTEXITCODE"
@@ -369,14 +484,18 @@ import app.main
 
 cuda_ok = torch.cuda.is_available()
 gpu = torch.cuda.get_device_name(0) if cuda_ok else "CPU"
-print(f"Python      : {sys.version.split()[0]}")
+print(f"Python      : {sys.version.split()[0]} ({sys.base_prefix})")
 print(f"PyTorch     : {torch.__version__} (Active device: {gpu})")
 print(f"OmniVoice   : {getattr(omnivoice, '__version__', 'installed')}")
 print(f"Transformers: {transformers.__version__}")
 print(f"App Import  : OK")
 '@
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 $verifyScript | & $venvPy -
-if ($LASTEXITCODE -ne 0) {
+$verifyExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($verifyExit -ne 0) {
     throw "Environment verification failed."
 }
 
@@ -387,3 +506,9 @@ Write-Host "  Double-click start_app.bat to open Amharic Voice Studio" -Foregrou
 Write-Host "  at http://127.0.0.1:8765" -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Green
 Wait-ExitPrompt
+} catch {
+    Write-Host ""
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    Wait-ExitPrompt
+    exit 1
+}
