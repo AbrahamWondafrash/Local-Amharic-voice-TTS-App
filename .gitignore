@@ -1,0 +1,42 @@
+# Personal user data & generated audio (NEVER commit to GitHub)
+data/
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.m4a
+*.webm
+
+# Large model weights & Hugging Face caches
+models_cache/
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.onnx
+*.ckpt
+
+# Python virtual environments & caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Secrets, logs, & OS junk
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini

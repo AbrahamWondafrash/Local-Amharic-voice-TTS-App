@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const savedTheme = localStorage.getItem("color-scheme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedTheme;
+      }
+    } catch (_) {}
+  </script>
+  <title>Amharic Voice Studio — Local AI Speech, Cloning &amp; Design</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a href="#main-studio" class="skip-link visually-hidden">Skip to studio</a>
+
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="brand-emblem" aria-hidden="true">አ</div>
+      <div>
+        <h1>Amharic Voice Studio</h1>
+        <p class="subtitle">Local AI Amharic TTS, Voice Cloning &amp; Fine Voice Design</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div id="hardware-pill" class="status-pill" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="hardware-text">Checking runtime…</span>
+      </div>
+      <button type="button" id="open-trainer-header-btn" class="btn btn-secondary">
+        + Train My Voice
+      </button>
+      <button type="button" id="open-settings-btn" class="btn btn-ghost" aria-label="Open Studio Settings">
+        Settings
+      </button>
+    </div>
+  </header>
+
+  <main id="main-studio" class="studio-layout" tabindex="-1">
+    <!-- Left Column: Text Input + Voice Mode & Controls -->
+    <section class="studio-workspace" aria-label="Speech Synthesis Controls">
+      <!-- Amharic Script Editor -->
+      <article class="card editor-card">
+        <div class="card-header">
+          <div>
+            <h2>1. Amharic Text (<span lang="am">ጽሑፍ</span>)</h2>
+            <p class="hint">Type or paste Ethiopic/Fidel text, numbers, dates (e.g. 2018 ዓ.ም.), or titles (ዶ/ር).</p>
+          </div>
+          <div class="sample-pills" role="group" aria-label="Sample Amharic phrases" id="sample-pills"></div>
+        </div>
+
+        <label for="amharic-text" class="visually-hidden">Amharic text to synthesize</label>
+        <textarea
+          id="amharic-text"
+          name="text"
+          lang="am"
+          rows="5"
+          placeholder="እዚህ የአማርኛ ጽሑፍ ይጻፉ ወይም ይለጥፉ… (e.g., ሰላም! ዛሬ የአማርኛ ድምፅ ማመንጫ ሙከራ እያደረግን ነው።)"
+        >ሰላም እንዴት ናችሁ? ዛሬ በአማርኛ ድምፅ ማመንጫ መተግበሪያችን አዲስ ሙከራ እያደረግን ነው።</textarea>
+
+        <div class="editor-toolbar">
+          <div class="tag-chips" id="nonverbal-chips" role="group" aria-label="Insert expression tags">
+            <span class="chip-label">Expression tags:</span>
+          </div>
+          <div class="editor-stats">
+            <span id="text-stats">0 chars · 0 sentences</span>
+          </div>
+        </div>
+
+        <div class="normalize-row">
+          <label class="check-label" for="opt-normalize">
+            <input type="checkbox" id="opt-normalize" checked>
+            <span>Normalize Amharic text (expand numbers, ፩–፼ Ge'ez numerals, ዶ/ር / ዓ.ም abbreviations)</span>
+          </label>
+
+          <details id="norm-preview-details" class="norm-details">
+            <summary>Preview spoken text</summary>
+            <div class="norm-preview-body">
+              <p id="norm-preview-text" lang="am">…</p>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <!-- Voice & Engine Control Tabs -->
+      <article class="card controls-card">
+        <div class="tabs" id="studio-tabs">
+          <div class="tablist" focusgroup="tablist nomemory" aria-label="Voice generation mode">
+            <button type="button" id="tab-design" role="tab" aria-selected="true" focusgroupstart data-panel="panel-design" data-mode="design">
+              Voice Design &amp; Random
+            </button>
+            <button type="button" id="tab-clone" role="tab" aria-selected="false" data-panel="panel-clone" data-mode="clone">
+              My Trained Voice (Clone)
+            </button>
+            <button type="button" id="tab-engine" role="tab" aria-selected="false" data-panel="panel-engine">
+              Engines &amp; Quality
+            </button>
+          </div>
+
+          <!-- Panel 1: Voice Design & Random -->
+          <div id="panel-design" role="tabpanel" aria-labelledby="tab-design" tabindex="0">
+            <div class="tabpanel-inner">
+              <div class="mode-banner">
+                <div>
+                  <h3>Design a Custom or Random Voice</h3>
+                  <p class="hint">Fine-tune Sex, Age, Emotion, Pitch, and Vocal Timbre—or roll the dice for a brand-new random speaker.</p>
+                </div>
+                <div class="dice-actions">
+                  <button type="button" id="btn-randomize-params" class="btn btn-secondary">
+                    Randomize Voice Controls
+                  </button>
+                  <button type="button" id="btn-random-speak" class="btn btn-accent">
+                    Random Voice &amp; Speak
+                  </button>
+                </div>
+              </div>
+
+              <div class="control-grid">
+                <fieldset class="control-fieldset">
+                  <legend>Sex / Voice Identity</legend>
+                  <div class="radio-pills" id="sex-options"></div>
+                </fieldset>
+
+                <fieldset class="control-fieldset">
+                  <legend>Age Group</legend>
+                  <div class="radio-pills" id="age-options"></div>
+                </fieldset>
+              </div>
+
+              <fieldset class="control-fieldset">
+                <legend>Emotion &amp; Delivery Style</legend>
+                <div class="radio-pills emotion-pills" id="emotion-options"></div>
+              </fieldset>
+
+              <div class="sliders-grid">
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-emotion-intensity">Emotion Intensity</label>
+                    <output id="val-emotion-intensity" for="ctrl-emotion-intensity">65%</output>
+                  </div>
+                  <input type="range" id="ctrl-emotion-intensity" min="0" max="150" step="5" value="65">
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-pitch">Pitch Shift (Semitones)</label>
+                    <output id="val-pitch" for="ctrl-pitch">0.0 st</output>
+                  </div>
+                  <input type="range" id="ctrl-pitch" min="-8" max="8" step="0.5" value="0">
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-formant">Vocal Tract Timbre (Age/Sex Fine)</label>
+                    <output id="val-formant" for="ctrl-formant">1.00x</output>
+                  </div>
+                  <input type="range" id="ctrl-formant" min="0.80" max="1.25" step="0.01" value="1.00">
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-speed">Speaking Speed</label>
+                    <output id="val-speed" for="ctrl-speed">1.00x</output>
+                  </div>
+                  <input type="range" id="ctrl-speed" min="0.65" max="1.55" step="0.05" value="1.00">
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-warmth">Spectral Warmth</label>
+                    <output id="val-warmth" for="ctrl-warmth">0.00</output>
+                  </div>
+                  <input type="range" id="ctrl-warmth" min="-1" max="1" step="0.05" value="0">
+                </div>
+
+                <div class="slider-field seed-field">
+                  <div class="slider-header">
+                    <label for="ctrl-seed">Voice Seed (blank = new random voice)</label>
+                    <button type="button" id="btn-clear-seed" class="link-btn">Clear</button>
+                  </div>
+                  <div class="seed-input-row">
+                    <input type="number" id="ctrl-seed" name="seed" min="1" max="2147483647" placeholder="Auto random seed">
+                    <button type="button" id="btn-roll-seed" class="btn btn-ghost btn-sm">New Seed</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="inline-options">
+                <label class="check-label" for="ctrl-shaping">
+                  <input type="checkbox" id="ctrl-shaping" checked>
+                  <span>Enable Praat PSOLA formant &amp; emotional prosody shaping</span>
+                </label>
+                <button type="button" id="btn-reset-controls" class="link-btn">Reset sliders</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 2: My Trained Voice (Clone) -->
+          <div id="panel-clone" role="tabpanel" aria-labelledby="tab-clone" hidden="until-found">
+            <div class="tabpanel-inner">
+              <div class="mode-banner">
+                <div>
+                  <h3>Trained Custom Voice Bank (Voice Cloning)</h3>
+                  <p class="hint">Record your own voice or upload 5–15 seconds of clean speech. Once saved, it speaks any Amharic text in your voice.</p>
+                </div>
+                <button type="button" id="open-trainer-btn" class="btn btn-primary">
+                  + Record / Upload My Voice
+                </button>
+              </div>
+
+              <div id="voice-bank-list" class="voice-bank-grid" role="radiogroup" aria-label="Saved custom voices"></div>
+
+              <div id="voice-bank-empty" class="empty-state" hidden>
+                <p>No custom voice trained yet.</p>
+                <p class="hint">Click <strong>+ Record / Upload My Voice</strong> to record a short Amharic sample with your microphone or upload an audio clip.</p>
+              </div>
+
+              <div class="clone-tweaks">
+                <h4>Optional Emotion &amp; Delivery Adjustments on Cloned Voice</h4>
+                <p class="hint">When cloning your voice, you can keep your natural delivery or gently steer emotion and speed.</p>
+                <div class="clone-tweaks-row">
+                  <div class="field-group">
+                    <label for="clone-emotion-select">Target Emotion</label>
+                    <select id="clone-emotion-select" class="brand-select"></select>
+                  </div>
+                  <div class="field-group">
+                    <label for="clone-speed">Speed (<output id="val-clone-speed">1.00x</output>)</label>
+                    <input type="range" id="clone-speed" min="0.70" max="1.45" step="0.05" value="1.00">
+                  </div>
+                  <div class="field-group">
+                    <label class="check-label" for="clone-shaping">
+                      <input type="checkbox" id="clone-shaping" checked>
+                      <span>Apply subtle emotion shaping</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 3: Engines & Quality -->
+          <div id="panel-engine" role="tabpanel" aria-labelledby="tab-engine" hidden="until-found">
+            <div class="tabpanel-inner">
+              <h3>Select Speech Engine</h3>
+              <p class="hint">Local engines run offline on your GPU/CPU. Microsoft Edge TTS (<a href="https://github.com/rany2/edge-tts" target="_blank" rel="noreferrer">rany2/edge-tts</a>) uses online neural voices.</p>
+
+              <div id="engine-cards" class="engine-grid" role="radiogroup" aria-label="TTS Engine"></div>
+
+              <div id="edge-voice-box" class="edge-voice-box" hidden>
+                <div class="edge-voice-header">
+                  <label for="ctrl-edge-voice">Microsoft Edge Neural Voice</label>
+                  <button type="button" id="btn-load-all-edge" class="link-btn">Load all multilingual Edge voices</button>
+                </div>
+                <select id="ctrl-edge-voice" class="brand-select"></select>
+              </div>
+
+              <div class="sliders-grid engine-params-grid">
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-steps">OmniVoice Diffusion Steps</label>
+                    <output id="val-steps" for="ctrl-steps">32</output>
+                  </div>
+                  <input type="range" id="ctrl-steps" min="8" max="64" step="2" value="32">
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-header">
+                    <label for="ctrl-cfg">Guidance Scale (CFG)</label>
+                    <output id="val-cfg" for="ctrl-cfg">2.0</output>
+                  </div>
+                  <input type="range" id="ctrl-cfg" min="0.5" max="4.0" step="0.1" value="2.0">
+                </div>
+              </div>
+
+              <div class="inline-options">
+                <label class="check-label" for="opt-collapse-homophones">
+                  <input type="checkbox" id="opt-collapse-homophones">
+                  <span>Collapse Amharic homophone glyphs (ሐ/ኀ→ሀ, ሠ→ሰ, ዐ→አ, ፀ→ጸ)</span>
+                </label>
+                <div class="model-mem-actions">
+                  <button type="button" id="btn-preload-model" class="btn btn-secondary btn-sm">Pre-load Active Model</button>
+                  <button type="button" id="btn-unload-model" class="btn btn-ghost btn-sm">Free GPU VRAM</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Generate Action Footer -->
+        <div class="generate-bar">
+          <div class="active-summary">
+            <span class="badge" id="summary-engine-badge">OmniVoice Amharic</span>
+            <span id="summary-voice-text" class="summary-detail">Female · Young Adult · Neutral</span>
+          </div>
+          <div class="generate-buttons">
+            <button type="button" id="btn-generate" class="btn btn-primary btn-lg">
+              Generate Amharic Speech
+            </button>
+          </div>
+        </div>
+        <div id="generation-progress" class="gen-progress" hidden>
+          <progress aria-label="Generating speech"></progress>
+          <span id="generation-progress-label">Synthesizing Amharic audio… (first run downloads model weights)</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Right Column: Audio Player, Export & History -->
+    <aside class="studio-output" aria-label="Audio Playback and Export">
+      <article class="card player-card">
+        <div class="card-header">
+          <h2>2. Play &amp; Export</h2>
+          <span id="player-duration-badge" class="badge badge-muted">Ready</span>
+        </div>
+
+        <div id="player-empty" class="empty-player">
+          <p>Generate Amharic speech to play, inspect the waveform, and export as WAV, MP3, OGG, FLAC, or M4A.</p>
+        </div>
+
+        <div id="player-active" class="player-active" hidden>
+          <div class="player-meta">
+            <strong id="player-voice-label">—</strong>
+            <span id="player-engine-meta" class="hint">—</span>
+          </div>
+
+          <div class="waveform-wrap">
+            <canvas id="waveform-canvas" width="520" height="96" aria-label="Generated audio waveform"></canvas>
+          </div>
+
+          <audio id="audio-element" preload="metadata"></audio>
+
+          <div class="transport-row">
+            <button type="button" id="btn-play-pause" class="btn btn-primary">Play</button>
+            <input type="range" id="audio-seek" min="0" max="100" step="0.1" value="0" aria-label="Seek playback position">
+            <span id="audio-time" class="mono-time">0:00 / 0:00</span>
+          </div>
+
+          <div class="playback-extras">
+            <label for="playback-rate">Playback speed:</label>
+            <select id="playback-rate" class="brand-select select-compact">
+              <option value="0.75">0.75x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+            </select>
+            <button type="button" id="btn-save-as-voice" class="btn btn-secondary btn-sm">
+              Save Voice to Bank
+            </button>
+          </div>
+
+          <div class="export-section">
+            <h3>Export Audio File</h3>
+            <div class="export-grid">
+              <a id="exp-wav" class="btn btn-export" href="#" download>WAV (Lossless)</a>
+              <a id="exp-mp3" class="btn btn-export" href="#" download>MP3 (192k)</a>
+              <a id="exp-ogg" class="btn btn-export" href="#" download>OGG (Vorbis)</a>
+              <a id="exp-flac" class="btn btn-export" href="#" download>FLAC</a>
+              <a id="exp-m4a" class="btn btn-export" href="#" download>M4A (AAC)</a>
+            </div>
+          </div>
+
+          <details class="norm-details" id="clip-details">
+            <summary>Generation details &amp; spoken text</summary>
+            <div class="norm-preview-body">
+              <p><strong>Spoken Amharic:</strong> <span id="detail-spoken-text" lang="am"></span></p>
+              <p><strong>Seed:</strong> <code id="detail-seed"></code> · <strong>Instruct:</strong> <code id="detail-instruct">none</code></p>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="card history-card">
+        <div class="card-header">
+          <h2>Recent Generations</h2>
+          <button type="button" id="btn-refresh-history" class="link-btn">Refresh</button>
+        </div>
+        <ul id="history-list" class="history-list"></ul>
+        <p id="history-empty" class="hint" hidden>Your generated clips will appear here for instant replay or re-export.</p>
+      </article>
+    </aside>
+  </main>
+
+  <!-- Voice Trainer Modal Dialog -->
+  <dialog id="trainer-dialog" class="studio-dialog" aria-labelledby="trainer-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="trainer-title">Train Custom Voice Profile (My Voice)</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="close-trainer-btn" aria-label="Close dialog">Close</button>
+    </div>
+
+    <form id="trainer-form" class="dialog-body">
+      <div class="trainer-steps">
+        <div class="field-row">
+          <div class="field-group">
+            <label for="train-name">Voice Profile Name <span aria-hidden="true">*</span></label>
+            <input type="text" id="train-name" name="name" required placeholder="e.g., My Amharic Voice">
+          </div>
+          <div class="field-group">
+            <label for="train-sex">Sex</label>
+            <select id="train-sex" name="sex" class="brand-select">
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="androgynous" selected>Neutral</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="train-age">Age Group</label>
+            <select id="train-age" name="age" class="brand-select">
+              <option value="child">Child</option>
+              <option value="teenager">Teenager</option>
+              <option value="young_adult" selected>Young Adult</option>
+              <option value="middle_aged">Middle-Aged</option>
+              <option value="elderly">Elderly</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="script-prompt-box">
+          <div class="script-prompt-header">
+            <strong>Read this Amharic prompt aloud (6–12 seconds for best accuracy):</strong>
+            <button type="button" id="btn-next-prompt" class="link-btn">Next script</button>
+          </div>
+          <p id="training-script-text" lang="am" class="script-text"></p>
+        </div>
+
+        <div class="recorder-box">
+          <div class="recorder-controls">
+            <button type="button" id="btn-mic-toggle" class="btn btn-primary">Start Microphone Recording</button>
+            <span id="mic-timer" class="mono-time">00:00</span>
+            <span id="mic-status" class="hint">Click record and speak clearly in a quiet room.</span>
+          </div>
+          <canvas id="mic-meter" width="460" height="40" aria-hidden="true"></canvas>
+          <div id="recorded-clips-list" class="recorded-clips"></div>
+        </div>
+
+        <div class="field-group">
+          <label for="train-files">Or Upload Audio Sample(s) (WAV, MP3, OGG, M4A, WebM)</label>
+          <input type="file" id="train-files" name="files" accept="audio/*" multiple>
+        </div>
+
+        <div class="field-group">
+          <label for="train-ref-text">Transcript of Your Sample (optional, improves pronunciation cloning)</label>
+          <textarea id="train-ref-text" name="ref_text" lang="am" rows="2" placeholder="Leave blank or paste the exact Amharic words spoken in the clip…"></textarea>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" id="cancel-trainer-btn" class="btn btn-ghost">Cancel</button>
+        <button type="submit" id="submit-trainer-btn" class="btn btn-primary">Train &amp; Save Voice Profile</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Save Random/Generated Voice Modal -->
+  <dialog id="save-voice-dialog" class="studio-dialog studio-dialog-sm" aria-labelledby="save-voice-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="save-voice-title">Save Generated Voice to Bank</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="close-save-voice-btn" aria-label="Close dialog">Close</button>
+    </div>
+    <form id="save-voice-form" class="dialog-body">
+      <div class="field-group">
+        <label for="save-voice-name">New Voice Name <span aria-hidden="true">*</span></label>
+        <input type="text" id="save-voice-name" required placeholder="e.g., Warm Storyteller Voice">
+      </div>
+      <div class="dialog-footer">
+        <button type="button" id="cancel-save-voice-btn" class="btn btn-ghost">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Voice</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings Modal -->
+  <dialog id="settings-dialog" class="studio-dialog studio-dialog-sm" aria-labelledby="settings-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="settings-title">Studio Settings</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="close-settings-btn" aria-label="Close settings">Close</button>
+    </div>
+    <div class="dialog-body">
+      <fieldset class="control-fieldset">
+        <legend>Appearance Theme</legend>
+        <div class="theme-selector" role="radiogroup" aria-label="Color theme">
+          <label class="theme-opt">
+            <input type="radio" name="theme-mode" value="system">
+            <span id="theme-system-label">System</span>
+          </label>
+          <label class="theme-opt">
+            <input type="radio" name="theme-mode" value="light">
+            <span>Light</span>
+          </label>
+          <label class="theme-opt">
+            <input type="radio" name="theme-mode" value="dark">
+            <span>Dark</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="settings-info">
+        <h3>Local Storage &amp; Models</h3>
+        <p class="hint">Downloaded Hugging Face weights are stored locally inside <code>models_cache/</code>. Your saved voices are stored in <code>data/voices/</code>, and generated outputs in <code>data/outputs/</code>.</p>
+      </div>
+
+      <div class="dialog-footer">
+        <form method="dialog">
+          <button value="close" class="btn btn-primary">Done</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Accessible Toast Notifications Container -->
+  <div id="toast-region" class="toast-region" role="region" aria-label="Notifications"></div>
+  <p class="visually-hidden">Studio status announcements</p>
+  <div id="aria-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/static/app.js" type="module"></script>
+</body>
+</html>
