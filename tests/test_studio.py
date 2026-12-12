@@ -150,3 +150,15 @@ def test_api_catalog_normalize_and_voice_crud():
     )
     assert client.get(f"/api/voices/{quote('abel-ዶር-አበበ-test01', safe='')}/audio").status_code == 200
     assert client.delete(f"/api/voices/{quote('abel-ዶር-አበበ-test01', safe='')}").status_code == 200
+
+
+def test_offline_kernel_disabled_and_local_repo_resolution():
+    import os
+    import app.config  # noqa: F401
+    from pathlib import Path
+    from app.engines.omnivoice_engine import _resolve_local_model_source
+
+    assert os.environ.get("USE_HUB_KERNELS") == "NO"
+    omni_am = _resolve_local_model_source("Lab-et/omnivoice-amharic")
+    if Path(omni_am).is_dir():
+        assert (Path(omni_am) / "model.safetensors").exists()

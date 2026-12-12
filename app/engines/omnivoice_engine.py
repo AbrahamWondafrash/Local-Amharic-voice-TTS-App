@@ -10,10 +10,25 @@ from typing import Any, Optional
 import numpy as np
 
 from app.audio_fx import ensure_ffmpeg_on_path, shape_voice_acoustics
-from app.config import AGE_PROFILES, EMOTION_PROFILES, LOCAL_REPOS_DIR, SEX_PROFILES
+from app.config import AGE_PROFILES, EMOTION_PROFILES, LOCAL_REPOS_DIR, MODELS_CACHE_DIR, SEX_PROFILES
 from app.engines.base import SynthesisRequest, SynthesisResult
 from app.text_normalizer import split_sentences
 from app.voice_profiles import VoiceProfileStore
+
+
+def _resolve_local_model_source(repo_id: str) -> str:
+    """Return a local model directory if cached on disk, else the Hugging Face repo ID."""
+    local_dir = LOCAL_REPOS_DIR / repo_id.replace("/", "--")
+    if (local_dir / "model.safetensors").exists():
+        return str(local_dir)
+
+    hf_home = Path(os.environ.get("HF_HOME", str(MODELS_CACHE_DIR / "huggingface")))
+    snapshots_dir = hf_home / "hub" / f"models--{repo_id.replace('/', '--')}" / "snapshots"
+    if snapshots_dir.is_dir():
+        for snap in sorted(snapshots_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if (snap / "model.safetensors").exists():
+                return str(snap)
+    return repo_id
 
 
 class OmniVoiceEngine:
@@ -63,12 +78,12 @@ class OmniVoiceEngine:
                 self._models.clear()
                 torch.cuda.empty_cache()
 
+            os.environ.setdefault("USE_HUB_KERNELS", "NO")
             ensure_ffmpeg_on_path()
             from omnivoice import OmniVoice
 
             repo_id = self.REPO_MAP[engine_id]
-            local_dir = LOCAL_REPOS_DIR / repo_id.replace("/", "--")
-            src = str(local_dir) if (local_dir / "model.safetensors").exists() else repo_id
+            src = _resolve_local_model_source(repo_id)
             model = OmniVoice.from_pretrained(
                 src,
                 device_map=device,

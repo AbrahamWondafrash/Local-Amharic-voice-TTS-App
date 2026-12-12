@@ -7,6 +7,7 @@ enable_ipv4_preference()
 
 import asyncio
 import json
+import logging
 import re
 import uuid
 from datetime import datetime, timezone
@@ -439,6 +440,7 @@ async def synthesize(payload: SynthesizePayload) -> dict[str, Any]:
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
+        logging.getLogger("uvicorn.error").exception("Synthesis failed for engine=%s mode=%s", payload.engine, payload.mode)
         raise HTTPException(status_code=500, detail=f"Synthesis failed: {exc}") from exc
 
     clip_meta = _save_output_clip(

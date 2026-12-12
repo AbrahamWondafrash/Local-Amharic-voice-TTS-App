@@ -22,6 +22,8 @@ os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "120")
 os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "30")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+# Prevent transformers>=5 from making online Hugging Face kernel lookups when loading local weights
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
 # Supported TTS Engines
 ENGINE_CATALOG = {
